@@ -19,7 +19,8 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: authenticate with PocketBase
+    if settings.pb_admin_password == "changeme":
+        logger.warning("PB_ADMIN_PASSWORD is the default value; set a strong password.")
     try:
         await pb.connect()
     except Exception as exc:
@@ -48,9 +49,9 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.frontend_origin],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Content-Type"],
 )
 
 # Routers

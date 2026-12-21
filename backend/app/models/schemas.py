@@ -1,12 +1,23 @@
 from __future__ import annotations
 from typing import Any
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
+
+from app.security import (
+    MAX_RESPONSE_TEXT,
+    OPPORTUNITY_STATUSES,
+    validate_scan_config,
+)
 
 
 # ── Scans ────────────────────────────────────────────────────────────────────
 
 class ScanCreate(BaseModel):
     config: dict[str, Any] = {}
+
+    @field_validator("config")
+    @classmethod
+    def _validate_config(cls, value: dict[str, Any]) -> dict[str, Any]:
+        return validate_scan_config(value)
 
 
 class ScanResponse(BaseModel):
@@ -61,22 +72,34 @@ class OpportunityResponse(BaseModel):
 
 class OpportunityUpdate(BaseModel):
     user_status: str | None = None
-    notes: str | None = None
+    notes: str | None = Field(default=None, max_length=20_000)
+
+    @field_validator("user_status")
+    @classmethod
+    def _validate_status(cls, value: str | None) -> str | None:
+        if value is not None and value not in OPPORTUNITY_STATUSES:
+            raise ValueError("invalid user_status")
+        return value
 
 
 # ── LLM Response ──────────────────────────────────────────────────────────────
 
 class LLMResponseInput(BaseModel):
-    response_text: str
-    llm_used: str | None = None
+    response_text: str = Field(max_length=MAX_RESPONSE_TEXT)
+    llm_used: str | None = Field(default=None, max_length=100)
 
 
 # ── Scan Configs ──────────────────────────────────────────────────────────────
 
 class ScanConfigCreate(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=100)
     config: dict[str, Any] = {}
     is_default: bool = False
+
+    @field_validator("config")
+    @classmethod
+    def _validate_config(cls, value: dict[str, Any]) -> dict[str, Any]:
+        return validate_scan_config(value)
 
 
 class ScanConfigResponse(BaseModel):

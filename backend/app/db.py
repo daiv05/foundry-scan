@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 
 from app.config import settings
+from app.security import COLLECTION_RE, is_record_id
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,13 @@ class PocketBaseClient:
         resp.raise_for_status()
         self._token = resp.json()["token"]
 
+    @staticmethod
+    def _check(collection: str, record_id: str | None = None) -> None:
+        if not COLLECTION_RE.fullmatch(collection):
+            raise ValueError("invalid collection name")
+        if record_id is not None and not is_record_id(record_id):
+            raise ValueError("invalid record id")
+
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self._token}"} if self._token else {}
 
@@ -69,6 +77,7 @@ class PocketBaseClient:
     # ── CRUD helpers ─────────────────────────────────────────────────────────
 
     async def create(self, collection: str, data: dict[str, Any]) -> dict[str, Any]:
+        self._check(collection)
         resp = await self._request(
             "POST",
             f"/api/collections/{collection}/records",
@@ -78,6 +87,7 @@ class PocketBaseClient:
         return resp.json()
 
     async def get_one(self, collection: str, record_id: str) -> dict[str, Any]:
+        self._check(collection, record_id)
         resp = await self._request(
             "GET",
             f"/api/collections/{collection}/records/{record_id}",
@@ -93,6 +103,7 @@ class PocketBaseClient:
         filter: str = "",
         sort: str = "-created",
     ) -> dict[str, Any]:
+        self._check(collection)
         params: dict[str, Any] = {"page": page, "perPage": per_page, "sort": sort}
         if filter:
             params["filter"] = filter
@@ -107,6 +118,7 @@ class PocketBaseClient:
     async def update(
         self, collection: str, record_id: str, data: dict[str, Any]
     ) -> dict[str, Any]:
+        self._check(collection, record_id)
         resp = await self._request(
             "PATCH",
             f"/api/collections/{collection}/records/{record_id}",
@@ -120,6 +132,7 @@ class PocketBaseClient:
         return resp.json()
 
     async def delete(self, collection: str, record_id: str) -> None:
+        self._check(collection, record_id)
         resp = await self._request(
             "DELETE",
             f"/api/collections/{collection}/records/{record_id}",

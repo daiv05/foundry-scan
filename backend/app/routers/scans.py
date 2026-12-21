@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Response
+import logging
+
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Response
 from fastapi.responses import PlainTextResponse
 
 from app.db import pb
@@ -12,8 +14,11 @@ from app.models.schemas import (
     ScanResponse,
     ScanStatus,
 )
+from app.security import MAX_PER_PAGE, SORT_RE, is_record_id
 from app.services.scan_service import run_pipeline
 from app.services.response_parser import parse_response, ParseError
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/scans", tags=["scans"])
 
@@ -30,9 +35,9 @@ async def create_scan(body: ScanCreate, background_tasks: BackgroundTasks):
 
 @router.get("", response_model=list[ScanResponse])
 async def list_scans(
-    page: int = 1,
-    per_page: int = 50,
-    sort: str = "-created",
+    page: int = Query(default=1, ge=1, le=10_000),
+    per_page: int = Query(default=50, ge=1, le=MAX_PER_PAGE),
+    sort: str = Query(default="-created", pattern=SORT_RE.pattern),
     archived: bool = False,
 ):
     # archived=false --> non-archived only; archived=true --> archived only
@@ -137,7 +142,8 @@ async def submit_response(scan_id: str, body: LLMResponseInput):
         raise HTTPException(status_code=422, detail=exc.to_dict())
     except Exception as exc:
         await pb.update("scans", scan_id, {"status": "awaiting_llm_input"})
-        raise HTTPException(status_code=500, detail=str(exc))
+        logger.exception("Failed to parse response for scan %s", scan_id)
+        raise HTTPException(status_code=500, detail="Failed to process response") from exc
 
     return {
         "id":       scan_id,
@@ -170,7 +176,8 @@ async def retry_parse(scan_id: str):
         raise HTTPException(status_code=422, detail=exc.to_dict())
     except Exception as exc:
         await pb.update("scans", scan_id, {"status": "awaiting_llm_input"})
-        raise HTTPException(status_code=500, detail=str(exc))
+        logger.exception("Failed to parse response for scan %s", scan_id)
+        raise HTTPException(status_code=500, detail="Failed to process response") from exc
 
     return {
         "id":       scan_id,
@@ -195,7 +202,13 @@ async def get_raw_response(scan_id: str):
 # ── Opportunities (scoped to scan) ───────────────────────────────────────────
 
 @router.get("/{scan_id}/opportunities", response_model=list[OpportunityResponse])
-async def get_scan_opportunities(scan_id: str, page: int = 1, per_page: int = 50):
+async def get_scan_opportunities(
+    scan_id: str,
+    page: int = Query(default=1, ge=1, le=10_000),
+    per_page: int = Query(default=50, ge=1, le=MAX_PER_PAGE),
+):
+    if not is_record_id(scan_id):
+        raise HTTPException(status_code=404, detail="Scan not found")
     result = await pb.get_list(
         "opportunities",
         page=page,
@@ -210,6 +223,8 @@ async def get_scan_opportunities(scan_id: str, page: int = 1, per_page: int = 50
 
 @router.get("/{scan_id}/export/markdown", response_class=PlainTextResponse)
 async def export_markdown(scan_id: str):
+    if not is_record_id(scan_id):
+        raise HTTPException(status_code=404, detail="Scan not found")
     try:
         record = await pb.get_one("scans", scan_id)
     except Exception:
