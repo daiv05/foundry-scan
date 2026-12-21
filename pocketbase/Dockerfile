@@ -1,4 +1,4 @@
-FROM alpine:latest
+FROM alpine:3.22
 
 ARG PB_VERSION=0.38.1
 
